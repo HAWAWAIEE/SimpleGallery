@@ -1,0 +1,5 @@
+<resources>
+    <string name="ui_back">뒤로</string>
+    <string name="ui_cancel">취소</string>
+    <string name="ui_confirm">확인</string>
+</resources>

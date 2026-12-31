@@ -1,0 +1,33 @@
+<resources>
+    <string name="slideshow_empty">재생할 사진이 없습니다</string>
+    <string name="slideshow_empty_body">고른 사진이 기기에서 지워졌을 수 있습니다.</string>
+    <string name="slideshow_unreadable">사진을 열 수 없습니다</string>
+    <string name="slideshow_unreadable_body">파일이 손상되었거나 지원하지 않는 형식입니다.</string>
+    <string name="slideshow_close">닫기</string>
+    <string name="slideshow_play">재생</string>
+    <string name="slideshow_pause">일시정지</string>
+    <string name="slideshow_previous">이전 사진</string>
+    <string name="slideshow_next">다음 사진</string>
+    <string name="slideshow_rotate">가로 화면</string>
+    <string name="slideshow_settings">슬라이드쇼 설정</string>
+    <string name="slideshow_photo">슬라이드쇼 사진</string>
+    <string name="slideshow_count">%1$d장</string>
+    <string name="slideshow_transition">전환 효과</string>
+    <string name="slideshow_interval">표시 시간</string>
+    <string name="slideshow_seconds">%1$d초</string>
+    <string name="slideshow_fill">화면 꽉 채우기</string>
+    <string name="slideshow_fill_body">사진 가장자리가 잘릴 수 있습니다.</string>
+    <string name="slideshow_progress">진행 막대 표시</string>
+    <string name="slideshow_landscape">항상 가로로 재생</string>
+    <string name="transition_none">없음</string>
+    <string name="transition_fade">페이드</string>
+    <string name="transition_slide_left">왼쪽으로 밀기</string>
+    <string name="transition_slide_right">오른쪽으로 밀기</string>
+    <string name="transition_zoom_in">줌 인</string>
+    <string name="transition_zoom_out">줌 아웃</string>
+    <string name="transition_flip">뒤집기</string>
+    <string name="transition_ken_burns">켄 번즈</string>
+    <string name="transition_blur">블러</string>
+    <string name="transition_rotate">회전</string>
+    <string name="transition_random">랜덤</string>
+</resources>

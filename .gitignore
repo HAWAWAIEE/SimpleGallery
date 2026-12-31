@@ -1,14 +1,13 @@
-node_modules/
-dist/
-.expo/
-*.jks
-*.p8
-*.p12
-*.key
-*.mobileprovision
-*.orig.*
-web-build/
-android/
-ios/
-.DS_Store
+.gradle/
+.kotlin/
+build/
+local.properties
+.idea/
+*.iml
 *.log
+.DS_Store
+# 배포용 서명 키는 절대 커밋하지 않는다. 디버그 키만 예외.
+*.jks
+*.p12
+*.keystore
+!signing/debug.keystore
