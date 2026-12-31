@@ -5,6 +5,10 @@ app=io.github.hawawaiee.simplegallery
 
 ./gradlew :app:connectedDebugAndroidTest
 result=$?
+if [ $result -ne 0 ]; then
+  # 실패 이유를 로그에서 바로 볼 수 있게 한다.
+  grep -hA 25 '<failure' -r app/build/outputs/androidTest-results --include='*.xml'
+fi
 mkdir -p screenshots
 for file in $(adb shell ls /sdcard/Download/ | tr -d '\r' | grep '^shot_'); do
   adb pull "/sdcard/Download/$file" screenshots/
