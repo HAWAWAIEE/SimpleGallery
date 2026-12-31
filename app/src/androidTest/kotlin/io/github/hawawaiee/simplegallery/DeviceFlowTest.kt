@@ -10,6 +10,8 @@ import android.graphics.Paint
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore.Images.Media
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -82,11 +84,20 @@ class DeviceFlowTest {
     private fun waitWithClock(timeoutMillis: Long = 20_000, condition: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMillis
         while (!condition()) {
-            check(System.currentTimeMillis() < deadline) { "시간 안에 조건을 만족하지 못함" }
+            if (System.currentTimeMillis() > deadline) {
+                shot("failure")
+                error("시간 안에 조건을 만족하지 못함. 화면의 글자: ${visibleTexts()}")
+            }
             Thread.sleep(16)
             compose.mainClock.advanceTimeBy(16)
         }
     }
+
+    private fun visibleTexts(): List<String> =
+        compose.onAllNodes(SemanticsMatcher("전체") { true }).fetchSemanticsNodes().flatMap { node ->
+            node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text } +
+                node.config.getOrElse(SemanticsProperties.ContentDescription) { emptyList() }.map { "[$it]" }
+        }
 
     private fun exists(text: String) = compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()
 

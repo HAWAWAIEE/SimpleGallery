@@ -2,7 +2,6 @@ package io.github.hawawaiee.simplegallery.slideshow.player
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
@@ -14,6 +13,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.BlurEffect
@@ -65,10 +65,20 @@ internal class SlideStage {
         leaving = null
     }
 
-    /** 현재 사진을 [intervalMillis] 동안 보여준다. 일시정지했다 다시 부르면 남은 시간만 기다린다. */
+    /**
+     * 현재 사진을 [intervalMillis] 동안 보여준다. 일시정지했다 다시 부르면 남은 시간만 기다린다.
+     *
+     * 애니메이션 API를 쓰지 않고 시간을 직접 잰다. 시스템에서 애니메이션을 끄면(접근성 설정, 절전 모드)
+     * 애니메이션은 즉시 끝나므로, 거기에 맡기면 사진이 쉴 새 없이 넘어가 버린다.
+     */
     suspend fun dwell(slide: Slide, intervalMillis: Long) {
-        val remaining = ((1f - slide.dwell) * intervalMillis).toInt()
-        Animatable(slide.dwell).animateTo(1f, tween(remaining, easing = LinearEasing)) { slide.dwell = value }
+        var last = withFrameNanos { it }
+        while (slide.dwell < 1f) {
+            withFrameNanos { now ->
+                slide.dwell = (slide.dwell + (now - last) / (intervalMillis * 1_000_000f)).coerceAtMost(1f)
+                last = now
+            }
+        }
     }
 }
 
