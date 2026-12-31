@@ -100,6 +100,9 @@ class DeviceFlowTest {
         }
     }
 
+    /** 화면 전환과 썸네일 읽기가 끝날 시간을 준다. */
+    private fun settle() = repeat(60) { Thread.sleep(16); compose.mainClock.advanceTimeBy(16) }
+
     private fun visibleTexts(): List<String> =
         compose.onAllNodes(SemanticsMatcher("전체") { true }).fetchSemanticsNodes().flatMap { node ->
             node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text } +
@@ -115,7 +118,7 @@ class DeviceFlowTest {
     fun chosenPhotosAreSavedAndPlayedAsARandomSlideshow() {
         compose.mainClock.autoAdvance = false
         waitWithClock { described("사진") }
-        repeat(60) { Thread.sleep(16); compose.mainClock.advanceTimeBy(16) }
+        settle()
         shot("1_photos")
 
         compose.onAllNodesWithContentDescription("사진")[0].performTouchInput { longClick() }
@@ -124,7 +127,7 @@ class DeviceFlowTest {
         waitWithClock { exists("3장 선택") }
         shot("2_selection")
 
-        compose.onNodeWithContentDescription("모음에 담기").performClick()
+        compose.onNodeWithText("모음에 담기").performClick()
         waitWithClock { exists("새 모음 만들기") }
         compose.onNodeWithText("새 모음 만들기").performClick()
         waitWithClock { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
@@ -210,11 +213,13 @@ class DeviceFlowTest {
         compose.onNodeWithText("삭제").performClick()
         waitWithClock { paths("foreign").isEmpty() && exists("사진이 없습니다") }
         compose.onNodeWithContentDescription("뒤로").performClick()
-        waitWithClock { described("더보기") }
+        waitWithClock { described("더보기") && !exists("사진이 없습니다") }
+        settle() // 화면이 넘어가는 동안의 터치는 무시된다
         compose.onNodeWithContentDescription("더보기").performClick()
         waitWithClock { exists("휴지통") }
         compose.onNodeWithText("휴지통").performClick()
         waitWithClock { compose.onAllNodes(hasContentDescription("사진")).fetchSemanticsNodes().size == 2 }
+        settle()
         shot("7_trash")
         compose.onAllNodesWithContentDescription("사진")[0].performClick()
         compose.onAllNodesWithContentDescription("사진")[1].performClick()
