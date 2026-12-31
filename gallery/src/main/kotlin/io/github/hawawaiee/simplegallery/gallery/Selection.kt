@@ -20,23 +20,39 @@ internal class Selection : ViewModel() {
     private var beforeDrag: LongSet = emptyLongSet()
 
     val size: Int get() = ids.size
-    val active: Boolean get() = ids.isNotEmpty()
+
+    /** 고르는 중인지. 하나도 고르지 않은 채로도 고르기를 시작할 수 있다. */
+    var active: Boolean by mutableStateOf(false)
+        private set
 
     operator fun contains(id: PhotoId): Boolean = id.value in ids
 
+    fun begin() {
+        active = true
+    }
+
     fun toggle(id: PhotoId) {
+        active = true
         ids = ids.copy().apply { if (!remove(id.value)) add(id.value) }
     }
 
+    /** 고르기를 끝낸다. */
     fun clear() {
         ids = emptyLongSet()
+        active = false
     }
 
-    fun selectAll(photos: PhotoList) {
-        ids = MutableLongSet(photos.size).apply { for (i in 0 until photos.size) add(photos[i].value) }
+    fun containsAll(photos: PhotoList, range: IntRange): Boolean = range.all { photos[it].value in ids }
+
+    /** [range]가 모두 골라져 있으면 풀고, 아니면 모두 고른다. */
+    fun toggleAll(photos: PhotoList, range: IntRange) {
+        val remove = containsAll(photos, range)
+        active = true
+        ids = ids.copy().apply { range.forEach { if (remove) remove(photos[it].value) else add(photos[it].value) } }
     }
 
     fun beginDrag() {
+        active = true
         beforeDrag = ids
     }
 
@@ -49,7 +65,7 @@ internal class Selection : ViewModel() {
 
     /** 목록에서 사라진 사진을 선택에서도 뺀다. */
     fun retain(photos: PhotoList) {
-        if (!active) return
+        if (ids.isEmpty()) return
         val kept = idsIn(photos)
         if (kept.size != ids.size) ids = MutableLongSet(kept.size).apply { addAll(kept) }
     }

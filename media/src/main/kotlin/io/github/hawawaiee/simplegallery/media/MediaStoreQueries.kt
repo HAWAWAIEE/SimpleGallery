@@ -2,19 +2,28 @@ package io.github.hawawaiee.simplegallery.media
 
 import android.content.ContentResolver
 import android.database.Cursor
+import android.os.Bundle
+import android.provider.MediaStore
 import android.provider.MediaStore.Images.Media
 
-internal fun readPhotoTable(resolver: ContentResolver): PhotoTable {
-    val projection = arrayOf(
-        Media._ID,
-        Media.DATE_TAKEN,
-        Media.DATE_MODIFIED,
-        Media.BUCKET_ID,
-        Media.BUCKET_DISPLAY_NAME,
-    )
-    val cursor = resolver.query(Media.EXTERNAL_CONTENT_URI, projection, null, null, null)
-        ?: return PhotoTable.EMPTY
-    return cursor.use(::buildPhotoTable)
+private val tableColumns = arrayOf(
+    Media._ID,
+    Media.DATE_TAKEN,
+    Media.DATE_MODIFIED,
+    Media.BUCKET_ID,
+    Media.BUCKET_DISPLAY_NAME,
+    Media.VOLUME_NAME,
+    Media.RELATIVE_PATH,
+)
+
+internal fun readPhotoTable(resolver: ContentResolver): PhotoTable =
+    resolver.query(Media.EXTERNAL_CONTENT_URI, tableColumns, null, null, null)?.use(::buildPhotoTable)
+        ?: PhotoTable.EMPTY
+
+internal fun readTrash(resolver: ContentResolver): PhotoTable {
+    val onlyTrashed = Bundle().apply { putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_ONLY) }
+    return resolver.query(Media.EXTERNAL_CONTENT_URI, tableColumns, onlyTrashed, null)?.use(::buildPhotoTable)
+        ?: PhotoTable.EMPTY
 }
 
 internal fun buildPhotoTable(cursor: Cursor): PhotoTable {
@@ -23,19 +32,26 @@ internal fun buildPhotoTable(cursor: Cursor): PhotoTable {
     val modifiedColumn = cursor.getColumnIndexOrThrow(Media.DATE_MODIFIED)
     val albumColumn = cursor.getColumnIndexOrThrow(Media.BUCKET_ID)
     val albumNameColumn = cursor.getColumnIndexOrThrow(Media.BUCKET_DISPLAY_NAME)
+    val volumeColumn = cursor.getColumnIndexOrThrow(Media.VOLUME_NAME)
+    val pathColumn = cursor.getColumnIndexOrThrow(Media.RELATIVE_PATH)
 
     val capacity = cursor.count
     val ids = LongArray(capacity)
     val takenAt = LongArray(capacity)
     val albumIds = LongArray(capacity)
-    val albumNames = HashMap<Long, String>()
+    val albumInfo = HashMap<Long, AlbumInfo>()
     var n = 0
     while (n < capacity && cursor.moveToNext()) {
         ids[n] = cursor.getLong(idColumn)
         takenAt[n] = cursor.takenAt(takenColumn, modifiedColumn)
         val album = cursor.getLong(albumColumn)
         albumIds[n] = album
-        if (album !in albumNames) albumNames[album] = cursor.getString(albumNameColumn).orEmpty()
+        if (album !in albumInfo) {
+            albumInfo[album] = AlbumInfo(
+                name = cursor.getString(albumNameColumn).orEmpty(),
+                folder = AlbumFolder(cursor.getString(volumeColumn).orEmpty(), cursor.getString(pathColumn).orEmpty()),
+            )
+        }
         n++
     }
 
@@ -44,7 +60,7 @@ internal fun buildPhotoTable(cursor: Cursor): PhotoTable {
         ids = LongArray(n) { ids[order[it]] },
         takenAt = LongArray(n) { takenAt[order[it]] },
         albumIds = LongArray(n) { albumIds[order[it]] },
-        albumNames = albumNames,
+        albumInfo = albumInfo,
     )
 }
 

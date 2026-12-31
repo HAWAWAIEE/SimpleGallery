@@ -37,7 +37,13 @@ internal fun AddToPlaylistDialog(
     val named = lists.orEmpty().filter { it.playlist.name != null }
     var naming by rememberSaveable { mutableStateOf(false) }
     if (naming) {
-        NameDialog(stringResource(R.string.new_playlist), "", onCreate, onDismiss)
+        NameDialog(
+            stringResource(R.string.new_playlist),
+            stringResource(R.string.playlist_name),
+            "",
+            onCreate,
+            onDismiss,
+        )
         return
     }
     AlertDialog(
@@ -72,13 +78,19 @@ internal fun AddToPlaylistDialog(
 }
 
 @Composable
-internal fun NameDialog(title: String, initial: String, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
+internal fun NameDialog(
+    title: String,
+    label: String,
+    initial: String,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
     var name by rememberSaveable { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.playlist_name)) }, singleLine = true)
+            OutlinedTextField(name, { name = it }, label = { Text(label) }, singleLine = true)
         },
         confirmButton = {
             TextButton({ onConfirm(name.trim()) }, enabled = name.isNotBlank()) {

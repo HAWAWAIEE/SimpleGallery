@@ -10,7 +10,10 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.net.Uri
+import android.os.Bundle
+import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
+import android.provider.MediaStore
 import android.provider.MediaStore.Images.Media
 import java.io.File
 import java.io.FileNotFoundException
@@ -24,22 +27,30 @@ class FakeMediaProvider : ContentProvider() {
 
     override fun query(uri: Uri, columns: Array<String>?, s: String?, a: Array<String>?, o: String?): Cursor {
         val single = uri.lastPathSegment?.toLongOrNull()
-        return MatrixCursor(columns!!).apply {
-            for (id in 1L..photoCount) {
-                if (single != null && single != id) continue
-                addRow(columns.map { valueOf(it, id) })
-            }
+        return rows(columns!!, if (single != null) single..single else 1L..photoCount)
+    }
+
+    /** 휴지통만 달라는 조회. */
+    override fun query(uri: Uri, columns: Array<String>?, args: Bundle?, signal: CancellationSignal?): Cursor =
+        if (args?.getInt(MediaStore.QUERY_ARG_MATCH_TRASHED) == MediaStore.MATCH_ONLY) {
+            rows(columns!!, 30L..33L)
+        } else {
+            query(uri, columns, null, null, null)
         }
+
+    private fun rows(columns: Array<String>, ids: LongRange) = MatrixCursor(columns).apply {
+        for (id in ids) addRow(columns.map { valueOf(it, id) })
     }
 
     private fun valueOf(column: String, id: Long): Any? = when (column) {
         Media._ID -> id
-        Media.DATE_TAKEN -> 1_790_000_000_000 - id * 5 * 86_400_000
+        Media.DATE_TAKEN -> 1_790_000_000_000 - (id - 1) / 4 * 10 * 86_400_000 - id * 1000 // 열흘마다 네 장
         Media.DATE_MODIFIED -> 1_790_000_000L
         Media.BUCKET_ID -> id % 3
         Media.BUCKET_DISPLAY_NAME -> listOf("Camera", "Download", "Screenshots")[(id % 3).toInt()]
         Media.DISPLAY_NAME -> "photo_$id.png"
-        Media.RELATIVE_PATH -> "DCIM/Camera/"
+        Media.VOLUME_NAME -> "external_primary"
+        Media.RELATIVE_PATH -> listOf("DCIM/Camera/", "Download/", "DCIM/Screenshots/")[(id % 3).toInt()]
         Media.SIZE -> 1_234_567L
         Media.WIDTH -> 400
         Media.HEIGHT -> 300

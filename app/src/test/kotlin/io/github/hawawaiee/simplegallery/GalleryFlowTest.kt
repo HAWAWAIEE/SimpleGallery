@@ -5,14 +5,17 @@ import android.app.Application
 import android.graphics.Bitmap
 import android.os.Looper
 import android.provider.MediaStore
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -21,6 +24,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pinch
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -29,6 +33,7 @@ import coil3.SingletonImageLoader
 import coil3.decode.BitmapFactoryDecoder
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -72,8 +77,8 @@ class GalleryFlowTest {
         scenario = ActivityScenario.launch(MainActivity::class.java)
     }
 
-    private fun waitForPhotos() = compose.waitUntil(10_000) {
-        compose.onAllNodes(hasContentDescription("사진")).fetchSemanticsNodes().size > 5
+    private fun waitForPhotos(atLeast: Int = 6) = compose.waitUntil(10_000) {
+        compose.onAllNodes(hasContentDescription("사진")).fetchSemanticsNodes().size >= atLeast
     }
 
     private fun waitForText(text: String) = compose.waitUntil(10_000) {
@@ -166,15 +171,17 @@ class GalleryFlowTest {
         waitForPhotos()
         compose.onNodeWithText("앨범").performClick()
         waitForText("Camera")
+        repeat(20) { step() }
         shot("albums")
         compose.onNodeWithText("Camera").performClick()
-        waitForPhotos()
+        waitForPhotos(atLeast = 3)
         compose.onAllNodesWithContentDescription("사진")[0].performClick()
         compose.waitUntil(10_000) {
-            compose.onAllNodes(hasContentDescription("정보")).fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodes(hasText("정보")).fetchSemanticsNodes().isNotEmpty()
         }
+        repeat(20) { step() }
         shot("viewer")
-        compose.onNodeWithContentDescription("정보").performClick()
+        compose.onNodeWithText("정보").performClick()
         waitForText("DCIM/Camera/")
     }
 
@@ -185,6 +192,8 @@ class GalleryFlowTest {
         selectPhotos(0, 1, 2)
         // 재생 중에는 화면이 쉬지 않고 움직이므로 시계를 손으로 돌린다.
         compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("더보기").performClick()
+        repeat(20) { step() }
         compose.onNodeWithText("순서대로").performClick()
         waitForSlideManually()
         compose.onNodeWithContentDescription("슬라이드쇼 설정").performClick()
@@ -204,6 +213,8 @@ class GalleryFlowTest {
         waitForPhotos()
         selectPhotos(0, 1, 2)
         compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("더보기").performClick()
+        repeat(20) { step() }
         compose.onNodeWithText("순서대로").performClick()
         waitForSlideManually()
         compose.onNodeWithContentDescription("일시정지").performClick()
@@ -215,5 +226,87 @@ class GalleryFlowTest {
         repeat(10) { step() }
         assertEquals(FakeMediaProvider.colorOf(2), centerColor("after_rotation"))
         compose.onNodeWithContentDescription("재생").assertIsDisplayed()
+    }
+
+    @Test
+    fun `date header selects the whole day and select all covers everything`() {
+        launch()
+        waitForPhotos()
+        selectPhotos(0)
+        compose.onAllNodes(hasContentDescription("사진 모두 선택", substring = true))[0].performClick()
+        compose.onNodeWithText("4장 선택").assertIsDisplayed()
+        compose.onNodeWithContentDescription("전체 선택").performClick()
+        compose.onNodeWithText("24장 선택").assertIsDisplayed()
+        compose.onNodeWithContentDescription("전체 해제").performClick()
+        compose.onNodeWithContentDescription("선택 끝내기").performClick()
+        compose.onNodeWithText("앨범").assertIsDisplayed()
+    }
+
+    @Test
+    fun `dragging selects across days without counting date rows`() {
+        launch()
+        waitForPhotos()
+        val centers = (0..5).map { compose.onAllNodesWithContentDescription("사진")[it].fetchSemanticsNode().boundsInRoot.center }
+        compose.onRoot().performTouchInput {
+            down(centers[1])
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100)
+            moveTo(centers[1] + Offset(2f, 0f))
+            moveTo(centers[3])
+            moveTo(centers[5])
+            up()
+        }
+        compose.onNodeWithText("5장 선택").assertIsDisplayed() // 2번째부터 6번째까지
+    }
+
+    @Test
+    fun `pinching changes the photo size`() {
+        launch()
+        waitForPhotos()
+        fun width() = compose.onAllNodesWithContentDescription("사진")[0].fetchSemanticsNode().size.width
+        val before = width()
+        compose.onRoot().performTouchInput {
+            pinch(center - Offset(100f, 0f), center - Offset(300f, 0f), center + Offset(100f, 0f), center + Offset(300f, 0f))
+        }
+        compose.waitUntil(10_000) { width() > before }
+        val large = width()
+        compose.onRoot().performTouchInput {
+            pinch(center - Offset(400f, 0f), center - Offset(60f, 0f), center + Offset(400f, 0f), center + Offset(60f, 0f))
+        }
+        compose.waitUntil(10_000) { width() < before }
+        assertTrue(large > before)
+        repeat(20) { step() }
+        shot("tiny")
+    }
+
+    @Test
+    fun `move offers only albums that accept photos`() {
+        launch()
+        waitForPhotos()
+        selectPhotos(0, 1)
+        compose.onNodeWithText("더보기").performClick()
+        shotOf(isPopup(), "more_menu")
+        compose.onNodeWithText("앨범으로 이동").performClick()
+        waitForText("새 앨범")
+        compose.onNodeWithText("Camera").assertIsDisplayed()
+        compose.onNodeWithText("Screenshots").assertIsDisplayed()
+        compose.onNodeWithText("Download").assertDoesNotExist()
+        repeat(20) { step() }
+        shotOf(isDialog(), "album_picker")
+    }
+
+    @Test
+    fun `trash lists deleted photos`() {
+        launch()
+        waitForPhotos()
+        compose.onNodeWithContentDescription("더보기").performClick()
+        compose.onNodeWithText("휴지통").performClick()
+        waitForText("비우기")
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(hasContentDescription("사진")).fetchSemanticsNodes().size == 4
+        }
+        compose.onAllNodesWithContentDescription("사진")[1].performClick()
+        compose.onNodeWithText("복원").assertIsEnabled()
+        repeat(20) { step() }
+        shot("trash")
     }
 }

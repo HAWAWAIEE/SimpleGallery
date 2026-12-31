@@ -7,7 +7,10 @@ public data class Album(
     val name: String,
     val count: Int,
     val cover: PhotoId,
+    val folder: AlbumFolder,
 )
+
+internal class AlbumInfo(val name: String, val folder: AlbumFolder)
 
 /**
  * 기기 사진 전체의 변경 불가능한 스냅숏. 최신 사진이 먼저 온다.
@@ -19,7 +22,7 @@ public class PhotoTable internal constructor(
     internal val ids: LongArray,
     internal val takenAt: LongArray,
     internal val albumIds: LongArray,
-    albumNames: Map<Long, String>,
+    albumInfo: Map<Long, AlbumInfo>,
 ) {
     private val rowOf = MutableLongIntMap(ids.size).also { map ->
         for (row in ids.indices) map[ids[row]] = row
@@ -39,7 +42,8 @@ public class PhotoTable internal constructor(
             if (album !in covers) covers[album] = row
         }
         albums = counts.map { (id, count) ->
-            Album(id, albumNames[id].orEmpty(), count, PhotoId(ids[covers.getValue(id)]))
+            val info = albumInfo.getValue(id)
+            Album(id, info.name, count, PhotoId(ids[covers.getValue(id)]), info.folder)
         }
     }
 

@@ -1,23 +1,18 @@
 package io.github.hawawaiee.simplegallery.gallery
 
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.IntentSenderRequest
-import androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -33,11 +28,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import io.github.hawawaiee.simplegallery.media.MediaLibrary
 import io.github.hawawaiee.simplegallery.media.PhotoId
-import io.github.hawawaiee.simplegallery.media.PhotoList
 import io.github.hawawaiee.simplegallery.ui.ActionIcon
 import io.github.hawawaiee.simplegallery.ui.GalleryIcon
+import io.github.hawawaiee.simplegallery.ui.MenuEntry
 import io.github.hawawaiee.simplegallery.ui.Notice
 import kotlinx.coroutines.launch
 import io.github.hawawaiee.simplegallery.ui.R as UiR
@@ -49,6 +43,8 @@ public interface GalleryNavigator {
     public fun openPhoto(source: PhotoSource, photo: PhotoId)
 
     public fun playSlideshow(source: PhotoSource, random: Boolean)
+
+    public fun openTrash()
 
     public fun back()
 }
@@ -72,6 +68,7 @@ internal fun PhotoScreen(
     val collection by remember(source) { catalog.collection(source) }.collectAsStateWithLifecycle(initialValue = null)
     val selection = viewModel<Selection>(key = "selection-$source")
     val photos = collection?.photos
+    val density by catalog.gridDensity.density.collectAsStateWithLifecycle(initialValue = GridDensity.MEDIUM)
     val hasPhotos = photos != null && photos.size > 0
     val isPlaylist = source.kind == PhotoSource.Kind.PLAYLIST
 
@@ -80,7 +77,7 @@ internal fun PhotoScreen(
     Scaffold(
         topBar = {
             if (selection.active && photos != null) {
-                SelectionTopBar(photos, source, selection, catalog)
+                SelectionTopBar(photos, selection)
             } else {
                 TopAppBar(
                     title = { Text(titleOf(source, collection?.title.orEmpty())) },
@@ -88,6 +85,10 @@ internal fun PhotoScreen(
                         if (onBack != null) ActionIcon(UiR.drawable.ic_back, stringResource(UiR.string.ui_back), onBack)
                     },
                     actions = {
+                        if (source.kind == PhotoSource.Kind.ALL) {
+                            val select = MenuEntry(stringResource(R.string.select_photos), hasPhotos, selection::begin)
+                            GalleryMenu(listOf(select), navigator)
+                        }
                         if (isPlaylist && !collection?.title.isNullOrEmpty()) {
                             PlaylistMenu(source.id, collection?.title.orEmpty(), catalog, navigator::back)
                         }
@@ -97,7 +98,7 @@ internal fun PhotoScreen(
         },
         bottomBar = {
             if (selection.active && photos != null) {
-                SelectionPlayBar(photos, selection, catalog, navigator)
+                PhotoSelectionBar(source, collection?.folder, photos, selection, catalog, navigator)
             } else {
                 bottomBar()
             }
@@ -116,7 +117,14 @@ internal fun PhotoScreen(
                 !hasPhotos && isPlaylist ->
                     Notice(stringResource(R.string.empty_playlist), body = stringResource(R.string.empty_playlist_body))
                 !hasPhotos -> Notice(stringResource(R.string.empty_photos))
-                else -> PhotoGrid(photos, selection, byMonth = !isPlaylist, { navigator.openPhoto(source, it) })
+                else -> PhotoGrid(
+                    photos,
+                    selection,
+                    byDate = !isPlaylist,
+                    density,
+                    catalog.gridDensity::set,
+                    onOpen = { navigator.openPhoto(source, it) },
+                )
             }
         }
     }
@@ -143,82 +151,6 @@ private fun PlayButtons(onRandom: () -> Unit, onInOrder: () -> Unit, modifier: M
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SelectionTopBar(photos: PhotoList, source: PhotoSource, selection: Selection, catalog: PhotoCatalog) {
-    val scope = rememberCoroutineScope()
-    var adding by rememberSaveable { mutableStateOf(false) }
-    val trash = rememberLauncherForActivityResult(StartIntentSenderForResult()) { result ->
-        if (result.resultCode == android.app.Activity.RESULT_OK) selection.clear()
-    }
-    TopAppBar(
-        title = { Text(stringResource(R.string.selected_count, selection.size)) },
-        navigationIcon = {
-            ActionIcon(UiR.drawable.ic_close, stringResource(R.string.clear_selection), selection::clear)
-        },
-        actions = {
-            ActionIcon(UiR.drawable.ic_select_all, stringResource(R.string.select_all), { selection.selectAll(photos) })
-            ActionIcon(UiR.drawable.ic_add, stringResource(R.string.add_to_playlist), { adding = true })
-            if (source.kind == PhotoSource.Kind.PLAYLIST) {
-                ActionIcon(
-                    UiR.drawable.ic_remove,
-                    stringResource(R.string.remove_from_playlist),
-                    {
-                        val ids = selection.idsIn(photos)
-                        scope.launch { catalog.playlistStore.removePhotos(source.id, ids) }
-                    },
-                )
-            } else {
-                ActionIcon(
-                    UiR.drawable.ic_delete,
-                    stringResource(R.string.move_to_trash),
-                    {
-                        val request = catalog.library.trashRequest(selection.idsIn(photos))
-                        trash.launch(IntentSenderRequest.Builder(request).build())
-                    },
-                    enabled = selection.size <= MediaLibrary.MAX_TRASH_BATCH,
-                )
-            }
-        },
-    )
-    if (adding) {
-        fun finish(save: suspend (LongArray) -> Unit) {
-            val ids = selection.idsIn(photos)
-            adding = false
-            scope.launch {
-                save(ids)
-                selection.clear()
-            }
-        }
-        AddToPlaylistDialog(
-            catalog,
-            onPick = { id -> finish { catalog.playlistStore.addPhotos(id, it) } },
-            onCreate = { name -> finish { catalog.playlistStore.create(name, it) } },
-            onDismiss = { adding = false },
-        )
-    }
-}
-
-@Composable
-private fun SelectionPlayBar(
-    photos: PhotoList,
-    selection: Selection,
-    catalog: PhotoCatalog,
-    navigator: GalleryNavigator,
-) {
-    val scope = rememberCoroutineScope()
-    fun play(random: Boolean) {
-        val ids = selection.idsIn(photos)
-        scope.launch {
-            val id = catalog.playlistStore.saveRecentSelection(ids)
-            navigator.playSlideshow(PhotoSource(PhotoSource.Kind.PLAYLIST, id), random)
-        }
-    }
-    Surface(tonalElevation = 3.dp) {
-        PlayButtons({ play(true) }, { play(false) }, Modifier.navigationBarsPadding().padding(12.dp))
-    }
-}
-
 @Composable
 private fun PlaylistMenu(id: Long, name: String, catalog: PhotoCatalog, onDeleted: () -> Unit) {
     val scope = rememberCoroutineScope()
@@ -229,6 +161,7 @@ private fun PlaylistMenu(id: Long, name: String, catalog: PhotoCatalog, onDelete
     if (renaming) {
         NameDialog(
             stringResource(R.string.rename_playlist),
+            stringResource(R.string.playlist_name),
             name,
             onConfirm = {
                 renaming = false

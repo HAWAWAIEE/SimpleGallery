@@ -1,16 +1,20 @@
 package io.github.hawawaiee.simplegallery.media
 
 import android.content.Context
-import android.content.IntentSender
 import android.database.ContentObserver
-import android.provider.MediaStore
 import android.provider.MediaStore.Images.Media
 import io.github.hawawaiee.simplegallery.infra.Infra
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -25,12 +29,28 @@ internal class MediaStoreLibrary(
     /** 갱신 요청이 몰려도 진행 중인 것 다음에 한 번만 더 읽는다. */
     private val refreshRequests = Channel<Unit>(Channel.CONFLATED)
 
+    private val changes = MutableSharedFlow<Unit>(replay = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+        .apply { tryEmit(Unit) }
+
+    override val trash: Flow<PhotoTable> = changes.conflate().map {
+        try {
+            if (MediaAccess.current(context) == MediaAccess.NONE) PhotoTable.EMPTY else readTrash(resolver)
+        } catch (e: RuntimeException) {
+            if (e is CancellationException) throw e
+            infra.log.error("media", "휴지통을 읽지 못함", e)
+            PhotoTable.EMPTY
+        }
+    }.flowOn(infra.io)
+
     init {
         resolver.registerContentObserver(
             Media.EXTERNAL_CONTENT_URI,
             true,
             object : ContentObserver(null) {
-                override fun onChange(selfChange: Boolean) = refresh()
+                override fun onChange(selfChange: Boolean) {
+                    refresh()
+                    changes.tryEmit(Unit)
+                }
             },
         )
         infra.appScope.launch {
@@ -76,9 +96,6 @@ internal class MediaStoreLibrary(
             null
         }
     }
-
-    override fun trashRequest(photoIds: LongArray): IntentSender =
-        MediaStore.createTrashRequest(resolver, photoIds.map { PhotoId(it).uri }, true).intentSender
 
     private companion object {
         const val REFRESH_GAP_MILLIS = 500L

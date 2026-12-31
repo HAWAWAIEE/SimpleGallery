@@ -35,14 +35,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.hawawaiee.simplegallery.media.Album
+import io.github.hawawaiee.simplegallery.media.MediaAccess
 import io.github.hawawaiee.simplegallery.ui.ActionIcon
 import io.github.hawawaiee.simplegallery.ui.GalleryIcon
+import io.github.hawawaiee.simplegallery.ui.MenuEntry
 import io.github.hawawaiee.simplegallery.ui.Notice
+import io.github.hawawaiee.simplegallery.ui.OverflowMenu
 import io.github.hawawaiee.simplegallery.ui.PhotoThumbnail
 import io.github.hawawaiee.simplegallery.ui.R as UiR
 
@@ -77,8 +81,8 @@ public fun HomeScreen(catalog: PhotoCatalog, navigator: GalleryNavigator) {
             when (tab) {
                 Tab.PHOTOS ->
                     PhotoScreen(PhotoSource(PhotoSource.Kind.ALL), catalog, navigator, bottomBar = bottomBar)
-                Tab.ALBUMS -> TabScaffold(Tab.ALBUMS, bottomBar) { AlbumGrid(catalog, navigator, it) }
-                Tab.PLAYLISTS -> TabScaffold(Tab.PLAYLISTS, bottomBar) { PlaylistColumn(catalog, navigator, it) }
+                Tab.ALBUMS -> TabScaffold(tab, navigator, bottomBar) { AlbumGrid(catalog, navigator, it) }
+                Tab.PLAYLISTS -> TabScaffold(tab, navigator, bottomBar) { PlaylistColumn(catalog, navigator, it) }
             }
         }
     }
@@ -86,9 +90,16 @@ public fun HomeScreen(catalog: PhotoCatalog, navigator: GalleryNavigator) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TabScaffold(tab: Tab, bottomBar: @Composable () -> Unit, content: @Composable (PaddingValues) -> Unit) {
+private fun TabScaffold(
+    tab: Tab,
+    navigator: GalleryNavigator,
+    bottomBar: @Composable () -> Unit,
+    content: @Composable (PaddingValues) -> Unit,
+) {
     Scaffold(
-        topBar = { TopAppBar(title = { Text(stringResource(tab.label)) }) },
+        topBar = {
+            TopAppBar(title = { Text(stringResource(tab.label)) }, actions = { GalleryMenu(emptyList(), navigator) })
+        },
         bottomBar = bottomBar,
         content = content,
     )
@@ -116,7 +127,7 @@ private fun AlbumGrid(catalog: PhotoCatalog, navigator: GalleryNavigator, paddin
                 },
             ) {
                 PhotoThumbnail(album.cover, null, Modifier.aspectRatio(1f).clip(MaterialTheme.shapes.medium))
-                Label(album.name.ifEmpty { stringResource(R.string.unnamed_album) }, album.count, Modifier.padding(6.dp))
+                NameAndCount(album.name.ifEmpty { stringResource(R.string.unnamed_album) }, album.count, Modifier.padding(6.dp))
             }
         }
     }
@@ -150,7 +161,7 @@ private fun PlaylistColumn(catalog: PhotoCatalog, navigator: GalleryNavigator, p
                         Box(contentAlignment = Alignment.Center) { GalleryIcon(UiR.drawable.ic_photos) }
                     }
                 }
-                Label(
+                NameAndCount(
                     it.playlist.name ?: stringResource(R.string.recent_selection),
                     it.photos.size,
                     Modifier.weight(1f).padding(horizontal = 16.dp),
@@ -167,7 +178,7 @@ private fun PlaylistColumn(catalog: PhotoCatalog, navigator: GalleryNavigator, p
 }
 
 @Composable
-private fun Label(name: String, count: Int, modifier: Modifier = Modifier) {
+internal fun NameAndCount(name: String, count: Int, modifier: Modifier = Modifier) {
     Column(modifier) {
         Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
         Text(
@@ -176,4 +187,19 @@ private fun Label(name: String, count: Int, modifier: Modifier = Modifier) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+}
+
+/** 첫 화면의 점 세 개 메뉴. [extra]는 그 탭에만 있는 항목이다. */
+@Composable
+internal fun GalleryMenu(extra: List<MenuEntry>, navigator: GalleryNavigator) {
+    val context = LocalContext.current
+    val skipConfirmation = MediaAccess.skipConfirmationSettings(context)
+    val entries = buildList {
+        addAll(extra)
+        add(MenuEntry(stringResource(R.string.trash), onClick = navigator::openTrash))
+        if (skipConfirmation != null && !MediaAccess.canSkipConfirmation(context)) {
+            add(MenuEntry(stringResource(R.string.skip_confirmation)) { context.startActivity(skipConfirmation) })
+        }
+    }
+    OverflowMenu(entries) { open -> ActionIcon(UiR.drawable.ic_more, stringResource(R.string.more), open) }
 }

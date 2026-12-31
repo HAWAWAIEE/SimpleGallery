@@ -11,9 +11,11 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import io.github.hawawaiee.simplegallery.gallery.CollectionScreen
+import io.github.hawawaiee.simplegallery.gallery.FileWorkOverlay
 import io.github.hawawaiee.simplegallery.gallery.GalleryNavigator
 import io.github.hawawaiee.simplegallery.gallery.HomeScreen
 import io.github.hawawaiee.simplegallery.gallery.PhotoSource
+import io.github.hawawaiee.simplegallery.gallery.TrashScreen
 import io.github.hawawaiee.simplegallery.gallery.ViewerScreen
 import io.github.hawawaiee.simplegallery.media.PhotoId
 import io.github.hawawaiee.simplegallery.slideshow.core.SlideOrder
@@ -22,6 +24,9 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 internal object HomeRoute
+
+@Serializable
+internal object TrashRoute
 
 @Serializable
 internal data class CollectionRoute(val kind: String, val id: Long)
@@ -48,6 +53,7 @@ fun AppNavigation(graph: AppGraph) {
             val route = entry.toRoute<ViewerRoute>()
             ViewerScreen(sourceOf(route.kind, route.id), PhotoId(route.photo), graph.catalog, navigator)
         }
+        composable<TrashRoute> { TrashScreen(graph.catalog, navigator) }
         composable<SlideshowRoute> { entry ->
             val route = entry.toRoute<SlideshowRoute>()
             val collection by remember(route) { graph.catalog.collection(sourceOf(route.kind, route.id)) }
@@ -60,6 +66,7 @@ fun AppNavigation(graph: AppGraph) {
             )
         }
     }
+    FileWorkOverlay(graph.catalog)
 }
 
 private class RouteNavigator(private val nav: NavHostController) : GalleryNavigator {
@@ -70,6 +77,8 @@ private class RouteNavigator(private val nav: NavHostController) : GalleryNaviga
 
     override fun playSlideshow(source: PhotoSource, random: Boolean) =
         go(SlideshowRoute(source.kind.name, source.id, random))
+
+    override fun openTrash() = go(TrashRoute)
 
     override fun back() {
         if (settled) nav.popBackStack()

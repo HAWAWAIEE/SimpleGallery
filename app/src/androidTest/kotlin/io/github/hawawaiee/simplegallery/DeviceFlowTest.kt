@@ -1,5 +1,6 @@
 package io.github.hawawaiee.simplegallery
 
+import android.Manifest.permission.ACCESS_MEDIA_LOCATION
 import android.Manifest.permission.READ_EXTERNAL_STORAGE
 import android.Manifest.permission.READ_MEDIA_IMAGES
 import android.content.ContentValues
@@ -27,6 +28,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -46,10 +48,11 @@ class DeviceFlowTest {
 
     @Before
     fun launch() {
-        instrumentation.uiAutomation.grantRuntimePermission(
-            instrumentation.targetContext.packageName,
-            if (Build.VERSION.SDK_INT >= 33) READ_MEDIA_IMAGES else READ_EXTERNAL_STORAGE,
-        )
+        val app = instrumentation.targetContext.packageName
+        val read = if (Build.VERSION.SDK_INT >= 33) READ_MEDIA_IMAGES else READ_EXTERNAL_STORAGE
+        listOf(read, ACCESS_MEDIA_LOCATION).forEach { instrumentation.uiAutomation.grantRuntimePermission(app, it) }
+        // 시스템 확인 창은 앱 밖의 화면이라 누를 수 없다. 사용자가 '확인 창 없이'를 켠 상태로 실제 파일 작업을 확인한다.
+        shell("appops set $app MANAGE_MEDIA allow")
         scenario = ActivityScenario.launch(MainActivity::class.java)
     }
 
@@ -57,6 +60,7 @@ class DeviceFlowTest {
     fun cleanUp() {
         scenario.close()
         inserted.forEach { resolver.delete(it, null, null) }
+        resolver.delete(Media.EXTERNAL_CONTENT_URI, "${Media.RELATIVE_PATH} = ?", arrayOf(NEW_ALBUM_PATH))
     }
 
     private fun insertPhoto(number: Int) = resolver.insert(
@@ -76,8 +80,10 @@ class DeviceFlowTest {
     }
 
     /** 공용 폴더에 저장하면 갤러리에 새 사진으로 나타나 목록이 밀리므로 임시 폴더에 둔다. */
-    private fun shot(name: String) {
-        val result = instrumentation.uiAutomation.executeShellCommand("screencap -p /data/local/tmp/shot_$name.png")
+    private fun shot(name: String) = shell("screencap -p /data/local/tmp/shot_$name.png")
+
+    private fun shell(command: String) {
+        val result = instrumentation.uiAutomation.executeShellCommand(command)
         ParcelFileDescriptor.AutoCloseInputStream(result).use { it.readBytes() }
     }
 
@@ -141,7 +147,85 @@ class DeviceFlowTest {
         shot("5_slideshow_later")
     }
 
+    /** 다른 앱(여기서는 셸)이 만든 사진. 우리 앱 소유가 아니라서 시스템의 허락을 받아야만 바꿀 수 있다. */
+    private fun createForeignPhoto() {
+        shell("mkdir -p /sdcard/Pictures/Foreign")
+        shell("screencap -p /sdcard/Pictures/Foreign/foreign.png")
+        waitWithClock { paths("foreign").isNotEmpty() }
+    }
+
+    private fun paths(namePart: String): List<String> = resolver.query(
+        Media.EXTERNAL_CONTENT_URI,
+        arrayOf(Media.RELATIVE_PATH),
+        "${Media.DISPLAY_NAME} LIKE ?",
+        arrayOf("%$namePart%"),
+        null,
+    )!!.use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getString(0)) } }
+
+    private fun openAlbumPicker(menu: String) {
+        compose.onNodeWithText("더보기").performClick()
+        waitWithClock { exists(menu) }
+        compose.onNodeWithText(menu).performClick()
+        waitWithClock { exists("새 앨범") }
+    }
+
+    @Test
+    fun photosOfOtherAppsCanBeMovedCopiedTrashedAndRestored() {
+        compose.mainClock.autoAdvance = false
+        createForeignPhoto()
+        waitWithClock { compose.onAllNodes(hasContentDescription("사진")).fetchSemanticsNodes().size == PHOTOS + 1 }
+
+        // 가장 최근 사진이 맨 앞에 온다. 새 앨범을 만들어 옮긴다.
+        compose.onAllNodesWithContentDescription("사진")[0].performTouchInput { longClick() }
+        waitWithClock { exists("1장 선택") }
+        openAlbumPicker("앨범으로 이동")
+        shot("6_album_picker")
+        compose.onNodeWithText("새 앨범").performClick()
+        waitWithClock { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasSetTextAction()).performTextInput(NEW_ALBUM)
+        waitWithClock { exists(NEW_ALBUM) }
+        compose.onNodeWithText("확인").performClick()
+        waitWithClock { paths("foreign") == listOf(NEW_ALBUM_PATH) }
+        waitWithClock { exists("앨범") && !exists("1장 선택") }
+
+        // 다른 사진 한 장을 그 앨범으로 복사한다. 원본은 그대로 남는다.
+        compose.onAllNodesWithContentDescription("사진")[1].performTouchInput { longClick() }
+        waitWithClock { exists("1장 선택") }
+        openAlbumPicker("앨범으로 복사")
+        waitWithClock { exists(NEW_ALBUM) }
+        compose.onNodeWithText(NEW_ALBUM).performClick()
+        waitWithClock { paths("device_test").count { it == NEW_ALBUM_PATH } == 1 }
+        assertEquals(PHOTOS + 1, paths("device_test").size)
+
+        // 옮긴 사진을 지웠다가 휴지통에서 되살린다.
+        waitWithClock { exists("앨범") && !exists("1장 선택") }
+        compose.onNodeWithText("앨범").performClick()
+        waitWithClock { exists(NEW_ALBUM) }
+        compose.onNodeWithText(NEW_ALBUM).performClick()
+        waitWithClock { compose.onAllNodes(hasContentDescription("사진")).fetchSemanticsNodes().size == 2 }
+        compose.onAllNodesWithContentDescription("사진")[0].performTouchInput { longClick() }
+        waitWithClock { exists("1장 선택") }
+        compose.onNodeWithContentDescription("전체 선택").performClick()
+        waitWithClock { exists("2장 선택") }
+        compose.onNodeWithText("삭제").performClick()
+        waitWithClock { paths("foreign").isEmpty() && exists("사진이 없습니다") }
+        compose.onNodeWithContentDescription("뒤로").performClick()
+        waitWithClock { described("더보기") }
+        compose.onNodeWithContentDescription("더보기").performClick()
+        waitWithClock { exists("휴지통") }
+        compose.onNodeWithText("휴지통").performClick()
+        waitWithClock { compose.onAllNodes(hasContentDescription("사진")).fetchSemanticsNodes().size == 2 }
+        shot("7_trash")
+        compose.onAllNodesWithContentDescription("사진")[0].performClick()
+        compose.onAllNodesWithContentDescription("사진")[1].performClick()
+        waitWithClock { exists("2장 선택") }
+        compose.onNodeWithText("복원").performClick()
+        waitWithClock { paths("foreign") == listOf(NEW_ALBUM_PATH) && exists("휴지통이 비어 있습니다") }
+    }
+
     private companion object {
         const val PHOTOS = 6
+        const val NEW_ALBUM = "옮긴 사진"
+        const val NEW_ALBUM_PATH = "Pictures/옮긴 사진/"
     }
 }

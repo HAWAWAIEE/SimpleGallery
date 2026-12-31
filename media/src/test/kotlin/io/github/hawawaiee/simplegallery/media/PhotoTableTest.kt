@@ -12,15 +12,15 @@ import org.junit.runner.RunWith
 class PhotoTableTest {
     private fun table(vararg rows: Array<Any?>) = buildPhotoTable(
         MatrixCursor(
-            arrayOf(Media._ID, Media.DATE_TAKEN, Media.DATE_MODIFIED, Media.BUCKET_ID, Media.BUCKET_DISPLAY_NAME),
+            arrayOf(Media._ID, Media.DATE_TAKEN, Media.DATE_MODIFIED, Media.BUCKET_ID, Media.BUCKET_DISPLAY_NAME, Media.VOLUME_NAME, Media.RELATIVE_PATH),
         ).apply { rows.forEach(::addRow) },
     )
 
     private val table = table(
-        arrayOf(1L, 1_000L, 9L, 10L, "Camera"),
-        arrayOf(2L, null, 5L, 20L, "Download"),
-        arrayOf(3L, 3_000L, 9L, 10L, "Camera"),
-        arrayOf(4L, 0L, 2L, 30L, null),
+        arrayOf(1L, 1_000L, 9L, 10L, "Camera", "external_primary", "DCIM/Camera/"),
+        arrayOf(2L, null, 5L, 20L, "Download", "external_primary", "Download/"),
+        arrayOf(3L, 3_000L, 9L, 10L, "Camera", "external_primary", "DCIM/Camera/"),
+        arrayOf(4L, 0L, 2L, 30L, null, "external_primary", null),
     )
 
     @Test
@@ -33,9 +33,9 @@ class PhotoTableTest {
     fun `albums are ordered by their newest photo`() {
         assertEquals(
             listOf(
-                Album(20, "Download", 1, PhotoId(2)),
-                Album(10, "Camera", 2, PhotoId(3)),
-                Album(30, "", 1, PhotoId(4)),
+                Album(20, "Download", 1, PhotoId(2), AlbumFolder("external_primary", "Download/")),
+                Album(10, "Camera", 2, PhotoId(3), AlbumFolder("external_primary", "DCIM/Camera/")),
+                Album(30, "", 1, PhotoId(4), AlbumFolder("external_primary", "")),
             ),
             table.albums,
         )
@@ -58,7 +58,7 @@ class PhotoTableTest {
             LongArray(size) { it.toLong() },
             LongArray(size),
             LongArray(size) { it % 50L },
-            emptyMap(),
+            (0L until 50L).associateWith { AlbumInfo("", AlbumFolder("", "")) },
         )
         assertEquals(size, big.pick(LongArray(size) { it.toLong() }).size)
         assertEquals(size / 50, big.album(7).size)

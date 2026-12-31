@@ -4,6 +4,7 @@ import android.app.Application
 import io.github.hawawaiee.simplegallery.gallery.PhotoCatalog
 import io.github.hawawaiee.simplegallery.infra.Infra
 import io.github.hawawaiee.simplegallery.media.MediaLibrary
+import io.github.hawawaiee.simplegallery.media.PhotoFiles
 import io.github.hawawaiee.simplegallery.playlist.PlaylistStore
 import io.github.hawawaiee.simplegallery.slideshow.player.SlideshowSettingsStore
 import io.github.hawawaiee.simplegallery.ui.PhotoImages
@@ -12,8 +13,8 @@ import io.github.hawawaiee.simplegallery.ui.PhotoImages
 class AppGraph(app: Application) {
     private val infra = Infra()
     val library = MediaLibrary.create(app, infra)
-    val catalog = PhotoCatalog(library, PlaylistStore.create(app, infra), infra)
-    val slideshowSettings = SlideshowSettingsStore.create(app, infra)
+    val catalog = PhotoCatalog(app, library, PhotoFiles.create(app, infra), PlaylistStore.create(app, infra), infra)
+    val slideshowSettings = SlideshowSettingsStore(app, infra)
 }
 
 class GalleryApp : Application() {
