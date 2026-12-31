@@ -75,8 +75,9 @@ class DeviceFlowTest {
         resolver.openOutputStream(uri)!!.use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
     }
 
+    /** 공용 폴더에 저장하면 갤러리에 새 사진으로 나타나 목록이 밀리므로 임시 폴더에 둔다. */
     private fun shot(name: String) {
-        val result = instrumentation.uiAutomation.executeShellCommand("screencap -p /sdcard/Download/shot_$name.png")
+        val result = instrumentation.uiAutomation.executeShellCommand("screencap -p /data/local/tmp/shot_$name.png")
         ParcelFileDescriptor.AutoCloseInputStream(result).use { it.readBytes() }
     }
 

@@ -10,8 +10,8 @@ if [ $result -ne 0 ]; then
   grep -hA 25 '<failure' -r app/build/outputs/androidTest-results --include='*.xml'
 fi
 mkdir -p screenshots
-for file in $(adb shell ls /sdcard/Download/ | tr -d '\r' | grep '^shot_'); do
-  adb pull "/sdcard/Download/$file" screenshots/
+for file in $(adb shell ls /data/local/tmp/ | tr -d '\r' | grep '^shot_'); do
+  adb pull "/data/local/tmp/$file" screenshots/
 done
 
 # 실제로 배포하는 APK는 코드가 축소되어 테스트용 APK와 다르다. 설치해서 켜지는지 따로 확인한다.
